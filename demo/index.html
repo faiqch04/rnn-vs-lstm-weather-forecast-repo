@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RNN vs LSTM — Lahore Weather Forecasting | Faiq Bin Tariq</title>
+<style>
+  :root{--navy:#04122e;--deep:#0a2a5e;--card:#0b2452;--blue:#0e63ff;--cyan:#00cfff;--cyan2:#00e5ff;
+        --ice:#dceBff;--mute:#9fc3e8;--gold:#ffc94d}
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:linear-gradient(160deg,var(--navy) 0%,#061a3d 55%,var(--deep) 130%);color:var(--ice);
+       font-family:"Segoe UI",Calibri,Arial,sans-serif;min-height:100vh}
+  .wrap{max-width:1020px;margin:0 auto;padding:28px 18px 60px}
+  header{text-align:center;padding:34px 16px 8px}
+  header h1{font-size:2.1rem;line-height:1.25;background:linear-gradient(90deg,var(--cyan2),#7dd7ff,var(--cyan));
+            -webkit-background-clip:text;background-clip:text;color:transparent}
+  header .sub{color:var(--mute);margin-top:10px;font-size:1.02rem}
+  .student{margin:18px auto 4px;display:inline-block;background:rgba(0,207,255,.07);border:1px solid rgba(0,207,255,.35);
+           border-radius:12px;padding:12px 22px;color:var(--ice);font-size:.95rem;line-height:1.65}
+  .student b{color:var(--cyan2)}
+  section{background:var(--card);border:1px solid rgba(0,207,255,.22);border-radius:16px;
+          padding:24px 26px;margin-top:26px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+  h2{color:var(--cyan2);font-size:1.3rem;margin-bottom:12px;border-left:5px solid var(--cyan);padding-left:10px}
+  p,li{color:var(--ice);line-height:1.7;font-size:1rem}
+  ul{margin-left:20px}
+  table{width:100%;border-collapse:collapse;margin-top:12px;font-size:.98rem}
+  th,td{border:1px solid rgba(159,195,232,.35);padding:9px 10px;text-align:center}
+  th{background:rgba(14,99,255,.25);color:#fff}
+  td:first-child,th:first-child{text-align:left}
+  .best{color:var(--cyan2);font-weight:700}
+  .honest{background:rgba(255,201,77,.08);border:1px solid rgba(255,201,77,.45);border-radius:12px;
+          padding:14px 18px;margin-top:16px;color:#ffe9b0}
+  img.curves{width:100%;border-radius:10px;margin-top:10px;background:#fff}
+  .demo-box{text-align:center}
+  select,button{font-size:1rem;padding:11px 16px;border-radius:10px;border:1px solid var(--cyan)}
+  select{background:#061a3d;color:var(--ice);min-width:210px}
+  button{background:linear-gradient(90deg,var(--blue),var(--cyan));color:#fff;font-weight:700;cursor:pointer;margin-left:8px;border:none}
+  button:hover{filter:brightness(1.15)}
+  .result{display:flex;gap:14px;justify-content:center;flex-wrap:wrap;margin-top:20px}
+  .kpi{background:#061a3d;border:1px solid rgba(0,207,255,.35);border-radius:14px;padding:16px 22px;min-width:170px}
+  .kpi .v{font-size:1.7rem;font-weight:800;color:var(--cyan2)}
+  .kpi .l{color:var(--mute);font-size:.9rem;margin-top:4px}
+  .kpi.actual .v{color:var(--gold)}
+  .links a{display:inline-block;margin:6px 8px 0 0;padding:10px 18px;border-radius:999px;text-decoration:none;
+           background:rgba(14,99,255,.22);border:1px solid var(--cyan);color:var(--ice);font-weight:600}
+  .links a:hover{background:rgba(0,207,255,.25)}
+  footer{text-align:center;color:var(--mute);margin-top:34px;font-size:.9rem;line-height:1.7}
+  .err{color:#ff9c9c}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <h1>RNN vs LSTM — Predicting Tomorrow's Maximum Temperature in Lahore</h1>
+    <p class="sub">A Deep Learning sequence project: a basic RNN and an LSTM, both built
+      <b>from scratch in plain NumPy</b> (no PyTorch / TensorFlow), compared fairly on the same held-out test days.</p>
+    <div class="student">
+      <b>Faiq Bin Tariq</b> &nbsp;|&nbsp; Roll No SU92-BSCSM-F23-002<br>
+      BS (Computer Science), Semester 7, Section A<br>
+      Superior University Gold Campus Lahore &nbsp;|&nbsp; Subject: Deep Learning
+    </div>
+  </header>
+
+  <section>
+    <h2>Task &amp; dataset</h2>
+    <p><b>Task:</b> predict <b>tomorrow's maximum temperature</b> in Lahore from the
+      <b>previous 14 days</b> of weather — temp_max, temp_min, temp_mean and precipitation (4 features per day).</p>
+    <ul>
+      <li><b>Dataset collected by me:</b> 1,071 days of Lahore weather, 2024-01-01 to 2026-12-06, gathered from the
+        free Open-Meteo Archive API (latitude 31.52, longitude 74.36). No missing days, no missing values.</li>
+      <li><b>Chronological split</b> (time order kept, no shuffling): train 749 days → 735 windows,
+        validation 160 days → 146 windows, test 162 days → 148 windows.</li>
+      <li>Features were normalised with <b>training-split statistics only</b>, so no future information leaks in.</li>
+      <li>Both models use the <b>same split and the same windows</b>, so the comparison is fair.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>The two architectures (from scratch)</h2>
+    <ul>
+      <li><b>Basic RNN:</b> one recurrent layer, hidden size 32, tanh activation —
+        h<sub>t</sub> = tanh(x<sub>t</sub>W<sub>xh</sub> + h<sub>t−1</sub>W<sub>hh</sub> + b), then a linear output layer.</li>
+      <li><b>LSTM:</b> one LSTM layer, hidden size 32, with input, forget, cell-candidate and output gates
+        protecting a separate cell state, then a linear output layer.</li>
+      <li><b>Same training for both:</b> 50 epochs, Adam optimiser (lr 0.01), batch size 64, MSE loss,
+        hand-written backpropagation through time, gradient clipping at ±5.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Test results — same 148 held-out days (2026-06-28 to 2026-12-06)</h2>
+    <table>
+      <tr><th>Model</th><th>RMSE (°C)</th><th>MAE (°C)</th></tr>
+      <tr><td>Basic RNN</td><td>1.54</td><td>1.12</td></tr>
+      <tr><td><b>LSTM</b></td><td class="best">1.51</td><td class="best">1.11</td></tr>
+      <tr><td>Baseline — "tomorrow = today" (persistence)</td><td>1.48</td><td>1.08</td></tr>
+      <tr><td>Baseline — mean of the last 14 days</td><td>2.13</td><td>1.59</td></tr>
+    </table>
+    <div class="honest"><b>Honest note:</b> the LSTM wins, but only by 0.03 °C. Both models clearly beat the
+      14-day-mean baseline (2.13 °C), but <b>neither beats the simple "tomorrow = today" guess (1.48 °C)</b> —
+      daily temperature changes slowly, so yesterday's value is already a strong guess. The models learned the
+      seasonal pattern, but not the sudden day-to-day jumps.</div>
+  </section>
+
+  <section>
+    <h2>Training curves</h2>
+    <p>Training and validation loss (normalised MSE) over 50 epochs. Loss falls fast in the first ~5 epochs;
+      validation loss then stays near 0.11 while training loss keeps falling to ~0.04 — mild overfitting.</p>
+    <img class="curves" src="training_curves.png" alt="Training curves — RNN vs LSTM">
+  </section>
+
+  <section class="demo-box">
+    <h2 style="text-align:left">Live demo — run both models in your browser</h2>
+    <p>Pick any test date. The page feeds that day's previous 14 days of weather through the
+      <b>real trained RNN and LSTM weights</b> — the forward passes run live in JavaScript, identical to the Python training code.</p>
+    <div style="margin-top:18px">
+      <select id="dateSel"></select>
+      <button id="predictBtn">Predict</button>
+    </div>
+    <div class="result" id="result" style="display:none">
+      <div class="kpi"><div class="v" id="rnnOut">–</div><div class="l">RNN prediction</div></div>
+      <div class="kpi"><div class="v" id="lstmOut">–</div><div class="l">LSTM prediction</div></div>
+      <div class="kpi actual"><div class="v" id="actOut">–</div><div class="l">Actual temp_max</div></div>
+    </div>
+    <p class="err" id="loadErr"></p>
+  </section>
+
+  <section>
+    <h2>Example predictions (from the test set)</h2>
+    <table>
+      <tr><th>Date</th><th>Actual</th><th>RNN prediction</th><th>LSTM prediction</th></tr>
+      <tr><td>2026-07-12</td><td>32.3 °C</td><td>35.4 °C</td><td>35.0 °C</td></tr>
+      <tr><td>2026-08-18</td><td>35.2 °C</td><td>33.8 °C</td><td>33.2 °C</td></tr>
+      <tr><td>2026-09-24</td><td>32.9 °C</td><td>35.4 °C</td><td>34.2 °C</td></tr>
+      <tr><td>2026-10-31</td><td>28.1 °C</td><td>26.9 °C</td><td>27.2 °C</td></tr>
+      <tr><td>2026-12-06</td><td>19.8 °C</td><td>17.3 °C</td><td>18.1 °C</td></tr>
+    </table>
+    <p style="margin-top:14px">Both models do well on steady days (2026-10-31: within about 1 °C) and struggle on
+      sudden changes (2026-07-12: the real temperature dropped to 32.3 °C, both models followed the warm trend and
+      predicted about 35 °C). The LSTM is slightly closer on the autumn days, which fits its memory gates handling
+      longer patterns better — a small difference, not overstated.</p>
+  </section>
+
+  <section>
+    <h2>Project links</h2>
+    <div class="links">
+      <a href="#" target="_blank" rel="noreferrer">GitHub Repository (code, dataset &amp; weights)</a>
+      <a href="report.pdf" target="_blank" rel="noreferrer">Project Report (PDF)</a>
+      <a href="#" target="_blank" rel="noreferrer">Presentation Video (YouTube)</a>
+      <a href="#" target="_blank" rel="noreferrer">LinkedIn Post</a>
+    </div>
+  </section>
+
+  <footer>
+    RNN vs LSTM — Lahore weather forecasting &nbsp;|&nbsp; Faiq Bin Tariq, SU92-BSCSM-F23-002<br>
+    Data: Open-Meteo Archive API &nbsp;|&nbsp; Models trained from scratch in NumPy
+  </footer>
+</div>
+
+<script src="model.js"></script>
+<script>
+  var DATA = null;
+  var sel = document.getElementById("dateSel");
+  fetch("data.json").then(function (r) { return r.json(); }).then(function (d) {
+    DATA = d;
+    d.windows.forEach(function (w, i) {
+      var o = document.createElement("option");
+      o.value = i; o.textContent = w.date;
+      sel.appendChild(o);
+    });
+    sel.value = 0;
+  }).catch(function () {
+    document.getElementById("loadErr").textContent =
+      "Could not load the model data (data.json). Please check the connection and refresh.";
+  });
+  document.getElementById("predictBtn").addEventListener("click", function () {
+    if (!DATA) return;
+    var w = DATA.windows[Number(sel.value)];
+    var Xn = WeatherModels.normaliseWindow(w.x, DATA.mu, DATA.sd);
+    var rnn = WeatherModels.denormTempMax(WeatherModels.predictRNN(DATA.rnn, Xn), DATA.mu, DATA.sd);
+    var lstm = WeatherModels.denormTempMax(WeatherModels.predictLSTM(DATA.lstm, Xn), DATA.mu, DATA.sd);
+    document.getElementById("rnnOut").textContent = rnn.toFixed(1) + " °C";
+    document.getElementById("lstmOut").textContent = lstm.toFixed(1) + " °C";
+    document.getElementById("actOut").textContent = w.actual.toFixed(1) + " °C";
+    document.getElementById("result").style.display = "flex";
+  });
+</script>
+</body>
+</html>
